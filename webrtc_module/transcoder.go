@@ -3,9 +3,12 @@ package main
 import (
 	"bytes"
 	"encoding/binary"
+	"encoding/xml"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -16,9 +19,38 @@ type Frame struct {
 	Data     []byte
 }
 
+type MPD struct {
+	XMLName       xml.Name `xml:"MPD"`
+	MediaDuration int64    `xml:"mediaDuration,attr"`
+	MediaFPS      int64    `xml:"mediaFPS,attr"`
+	Periods       []Period `xml:"Period"`
+}
+
+type Period struct {
+	AdaptationSets []AdaptationSet `xml:"AdaptationSet"`
+}
+
+type AdaptationSet struct {
+	Representations []Representation `xml:"Representation"`
+}
+
+type Representation struct {
+	ID             int             `xml:"id,attr"`
+	Codec          string          `xml:"codec,attr"`
+	Bandwidth      uint32          `xml:"bandwidth,attr"`
+	MimeType       string          `xml:"mimeType,attr"`
+	FrameTemplates []FrameTemplate `xml:"FrameTemplate"`
+}
+
+type FrameTemplate struct {
+	Media       string `xml:"media,attr"`
+	StartNumber int    `xml:"startNumber,attr"`
+}
+
 type Transcoder interface {
+	SetContentInfo(contentName string, startIdx uint32)
 	UpdateBitrate(bitrate uint32)
-	EncodeFrame(data []byte, framecounter uint32, bitrate uint32) *Frame
+	EncodeFrame(data []byte, framecounter uint32) *Frame
 	IsReady() bool
 	GetEstimatedBitrate() uint32
 	GetFrameCounter() uint32
@@ -53,7 +85,42 @@ func readFiles(directory string) ([][]byte, []int64, error) {
 	return fileContents, fileSizes, nil
 }
 
+func readSingleFile(contentPath string) []byte {
+	content, err := os.ReadFile(contentPath)
+	if err != nil {
+		return nil
+	}
+	return content
+}
+
+func readMPD(contentRoot string, contentName string) *MPD {
+	filepath := contentRoot + "/" + contentName + "/manifest.mpd"
+
+	xmlFile, err := os.Open(filepath)
+	if err != nil {
+		fmt.Printf("Failed to open MPD file: %v\n", err)
+		return nil
+	}
+	defer xmlFile.Close()
+
+	byteValue, _ := io.ReadAll(xmlFile)
+
+	var manifest MPD
+
+	err = xml.Unmarshal(byteValue, &manifest)
+	if err != nil {
+		fmt.Printf("Failed to parse XML: %v\n", err)
+		return nil
+	}
+
+	return &manifest
+}
+
 type TranscoderFiles struct {
+	contentRoot   string
+	contentName   string
+	targetQuality int64
+
 	frameCounter uint32
 	isReady      bool
 	fileCounter  uint32
@@ -61,8 +128,9 @@ type TranscoderFiles struct {
 	estimatedBitrate uint32
 	prevFrameTime    int64
 	frameRate        uint32
+	mediaDuration    uint32
 
-	frames [][]byte
+	mpd *MPD
 }
 
 func (f *Frame) Bytes() []byte {
@@ -74,19 +142,36 @@ func (f *Frame) Bytes() []byte {
 	return buf.Bytes()
 }
 
-func NewTranscoderFile(contentDirectory string, frameRate uint32) *TranscoderFiles {
-	//fBytes, _ := ReadBinaryFiles(contentDirectory)
-	frames, _, err := readFiles(contentDirectory)
-	if err != nil {
-		fmt.Println("Error reading file:", err)
-	}
+func NewTranscoderFile(contentRoot string) *TranscoderFiles {
+	return &TranscoderFiles{contentRoot, "", 0, 0, false, 0, 0, 0, 0, 0, nil}
+}
 
-	//return &TranscoderFiles{0, true, 0, NewLayeredEncoder(), 0, 0, frameRate, frames}
-	return &TranscoderFiles{0, true, 0, 0, 0, frameRate, frames}
+func (t *TranscoderFiles) SetContentInfo(contentName string, startIdx uint32) {
+	t.contentName = contentName
+	t.mpd = readMPD(t.contentRoot, t.contentName)
+	t.frameRate = uint32(t.mpd.MediaFPS)
+	t.mediaDuration = uint32(t.mpd.MediaDuration)
+	// Read Template = t.mpd.Periods[0].AdaptationSets[0].Representations[t.targetQuality].FrameTemplates[0].Media
+	t.fileCounter = startIdx
 }
 
 func (t *TranscoderFiles) UpdateBitrate(bitrate uint32) {
 	t.estimatedBitrate = uint32(float64(bitrate) * 0.9)
+
+	targetQuality := 0
+	repres := t.mpd.Periods[0].AdaptationSets[0].Representations
+	num_repres := len(repres)
+	for idx := 0; idx < num_repres-1; idx++ {
+		if t.estimatedBitrate >= repres[idx].Bandwidth && t.estimatedBitrate < repres[idx+1].Bandwidth {
+			targetQuality = idx
+		}
+	}
+	if t.estimatedBitrate >= repres[num_repres-1].Bandwidth {
+		targetQuality = num_repres - 1
+	}
+
+	t.targetQuality = int64(targetQuality)
+	// fmt.Printf("Current target quality: %d\n", t.targetQuality)
 }
 
 func (t *TranscoderFiles) NextFrame() (uint32, []byte) {
@@ -97,11 +182,19 @@ func (t *TranscoderFiles) NextFrame() (uint32, []byte) {
 	t.prevFrameTime = time.Now().UnixMilli()
 	t.frameCounter++
 	currentCounter := t.fileCounter
-	t.fileCounter = (t.fileCounter + 1) % uint32(len(t.frames))
-	return t.frameCounter, t.frames[currentCounter]
+
+	// Load file and return
+	// Target Quality
+	targetTemplate := t.mpd.Periods[0].AdaptationSets[0].Representations[t.targetQuality].FrameTemplates[0].Media
+	frameString := fmt.Sprintf("%04d", currentCounter)
+	targetPath := strings.Replace(targetTemplate, "$frame%04d$", "frame"+frameString, 1)
+	content := readSingleFile(t.contentRoot + targetPath)
+
+	t.fileCounter = (t.fileCounter + 1) % t.mediaDuration
+	return t.frameCounter, content
 }
 
-func (t *TranscoderFiles) EncodeFrame(data []byte, framecounter uint32, bitrate uint32) *Frame {
+func (t *TranscoderFiles) EncodeFrame(data []byte, framecounter uint32) *Frame {
 	rFrame := Frame{1, uint32(len(data)), framecounter, data}
 	return &rFrame
 }

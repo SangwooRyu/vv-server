@@ -3,21 +3,20 @@ import os
 import xml.etree.ElementTree as ET
 from xml.etree.ElementTree import Element, SubElement, ElementTree
 
-def get_avg_bitrate(data_dir):
+def get_avg_bitrate(data_dir, fps):
     files = os.listdir(data_dir)
     if not files:
         return 0
     total_size = sum(os.path.getsize(os.path.join(data_dir, f)) for f in files)
     avg_size_per_frame = total_size / len(files)
-    return int(avg_size_per_frame / 0.1) * 8 # bps
+    return int(avg_size_per_frame * fps) * 8 # bps
 
 # Set params
 data_name = 'phil9'
 data_root = f'./static/{data_name}'
 save_path = os.path.join(data_root, f'manifest.mpd')
-base_url = '141.223.124.23'
-base_port = 9000
 num_repre = 4
+media_fps = 30
 
 # Make tree
 uncom_3_path = os.path.join(data_root, 'uncompressed/3')
@@ -35,8 +34,7 @@ root.set('xmlns', 'urn:mpeg:dash:schema:mpd:2011')
 root.set('type', 'static')
 root.set('profiles', 'urn:mpeg:dash:profile:isoff-live:2011')
 root.set('mediaDuration', str(num_frame))
-
-SubElement(root, 'BaseURL').text = f'{base_url}:{base_port}/'
+root.set('mediaFPS', str(media_fps))
 
 period = SubElement(root, 'Period')
 ad_set = SubElement(period, 'AdaptationSet')
@@ -44,7 +42,7 @@ ad_set = SubElement(period, 'AdaptationSet')
 for r in range(num_repre):
     # calculate bitrate of the representation
     repres_dir = os.path.join(data_root, f'compressed/{r}')
-    bitrate = get_avg_bitrate(repres_dir)
+    bitrate = get_avg_bitrate(repres_dir, media_fps)
 
     rep = SubElement(ad_set, 'Representation')
     rep.set('id', str(r))

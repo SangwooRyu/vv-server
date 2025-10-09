@@ -31,6 +31,11 @@ type cameraInfo struct {
 	position         [3]float32
 }
 
+type ContentMessage struct {
+	ContentName string `json:"content_name"`
+	StartIdx    int    `json:"start_idx"`
+}
+
 type SendMessageCallback func(WebsocketPacket)
 type OnDisconnectedCb func(uint64)
 type OnConnectedCb func(uint64)
@@ -63,6 +68,7 @@ type PeerConnection struct {
 	pendingCandidatesString []string
 	estimator               cc.BandwidthEstimator
 	track                   *TrackLocalCloudRTP
+	transcoder              Transcoder
 
 	frames                 map[uint32]*PeerConnectionFrame
 	completedFramesChannel *RingChannel
@@ -73,10 +79,12 @@ type PeerConnection struct {
 
 	conCb OnConnectedCb
 	dscCb OnDisconnectedCb
+
+	bw_ticker *time.Ticker
 }
 
 // TODO add offer parameter?
-func NewPeerConnection(clientID uint64, websocketConnection *websocket.Conn, wsCb WebsocketCallback) *PeerConnection {
+func NewPeerConnection(clientID uint64, websocketConnection *websocket.Conn, wsCb WebsocketCallback, contentRoot string) *PeerConnection {
 	// TODO Make new webrtc connection
 	// TODO Error checking
 	pc := &PeerConnection{
@@ -86,6 +94,7 @@ func NewPeerConnection(clientID uint64, websocketConnection *websocket.Conn, wsC
 		candidatesMux:           sync.Mutex{},
 		pendingCandidates:       make([]*webrtc.ICECandidate, 0),
 		pendingCandidatesString: make([]string, 0),
+		transcoder:              NewTranscoderFile(contentRoot),
 		frames:                  make(map[uint32]*PeerConnectionFrame),
 		completedFramesChannel:  NewRingChannel(100),
 		frameResultWriter:       *NewFrameResultWriter(strconv.Itoa(int(clientID)), 5),
@@ -320,11 +329,24 @@ func (pc *PeerConnection) OnConnectionStateChangeCb(s webrtc.PeerConnectionState
 		fmt.Println("Peer connection has gone to failed exiting")
 		os.Exit(0)
 	} else if s == webrtc.PeerConnectionStateConnected {
-		pc.isReady = true
 		if pc.conCb != nil {
-			println("concb", pc.clientID)
 			pc.conCb(pc.clientID)
 		}
+
+		pc.bw_ticker = time.NewTicker(1 * time.Second)
+		//defer pc.bw_ticker.Stop()
+
+		go func() {
+			bw_ticker := time.NewTicker(1 * time.Second)
+			defer bw_ticker.Stop()
+
+			for range bw_ticker.C {
+				if pc.isReady {
+					pc.transcoder.UpdateBitrate(pc.GetBitrate())
+				}
+			}
+		}()
+
 		// Previously inside if pc.isIndi
 		// go func() {
 		// 	for {
@@ -386,7 +408,16 @@ func (pc *PeerConnection) OnTrackCb(track *webrtc.TrackRemote, receiver *webrtc.
 			delete(pc.frames, p.FrameNr)
 		}
 	}
+}
 
+func (pc *PeerConnection) SetContentInfo(message string) {
+	var contentInfo ContentMessage
+	if err := json.Unmarshal([]byte(message), &contentInfo); err != nil {
+		panic(err)
+	}
+
+	pc.transcoder.SetContentInfo(contentInfo.ContentName, uint32(contentInfo.StartIdx))
+	pc.isReady = true
 }
 
 func (pc *PeerConnection) GetBitrate() uint32 {

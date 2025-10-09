@@ -26,18 +26,13 @@ const (
 
 var api *webrtc.API
 var peerConnections map[uint64]*PeerConnection
-var transcoder Transcoder
 var pcMapMutex sync.Mutex
 
 var clientCounter uint64
+var contentRoot = "../static"
 
 func main() {
 	signalingIP := "0.0.0.0:9005"
-
-	contentDir := "../static/phil9/compressed/1"
-	contentFrameRate := 30
-
-	transcoder = NewTranscoderFile(contentDir, uint32(contentFrameRate))
 
 	clientCounter = 0
 	peerConnections = make(map[uint64]*PeerConnection)
@@ -50,7 +45,7 @@ func main() {
 	m := NewMediaEngine()
 
 	congestionController, err := cc.NewInterceptor(func() (cc.BandwidthEstimator, error) {
-		return gcc.NewSendSideBWE(gcc.SendSideBWEMinBitrate(55000*30*8), gcc.SendSideBWEInitialBitrate(55000*30*8), gcc.SendSideBWEMaxBitrate(262_744_320))
+		return gcc.NewSendSideBWE(gcc.SendSideBWEMinBitrate(250000*30*8), gcc.SendSideBWEInitialBitrate(250000*30*8), gcc.SendSideBWEMaxBitrate(500_000_000))
 	})
 	if err != nil {
 		panic(err)
@@ -95,12 +90,12 @@ func main() {
 
 	// Infinite loop sending aggregate frames every 33ms
 	for {
-		frameNr, frame := transcoder.NextFrame()
 		pcMapMutex.Lock()
 		for _, pc := range peerConnections {
 			// Get frame from proxy = channel (maybe ring channel)
 			if pc.isReady {
-				go pc.SendFrame(transcoder.EncodeFrame(frame, frameNr, pc.GetBitrate()))
+				frameNr, frame := pc.transcoder.NextFrame()
+				go pc.SendFrame(pc.transcoder.EncodeFrame(frame, frameNr))
 			}
 		}
 		pcMapMutex.Unlock()
@@ -144,7 +139,7 @@ func wsNewUserCb(wsConn *websocket.Conn) {
 	pcMapMutex.Lock()
 	defer pcMapMutex.Unlock()
 	fmt.Printf("New Websocket user ID: %d\n", clientCounter)
-	peerConnections[clientCounter] = NewPeerConnection(clientCounter, wsConn, wsHandlerMessageCbFunc)
+	peerConnections[clientCounter] = NewPeerConnection(clientCounter, wsConn, wsHandlerMessageCbFunc, contentRoot)
 	peerConnections[clientCounter].SetOnConnectedCb(OnPeerConnected)
 	peerConnections[clientCounter].SetOnDisconnectedCb(OnPeerDisconnected)
 	peerConnections[clientCounter].Init()
@@ -176,6 +171,8 @@ func wsHandlerMessageCbFunc(wsPacket WebsocketPacket, pc *PeerConnection) {
 				panic(candidateErr)
 			}
 		}
+	case 5: // Set content and start
+		pc.SetContentInfo(wsPacket.Message)
 	default:
 		println(fmt.Sprintf("Received non-compliant message type %d", wsPacket.MessageType))
 	}
