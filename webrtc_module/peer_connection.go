@@ -140,7 +140,7 @@ func (pc *PeerConnection) NewWebrtcAPI() *webrtc.API {
 	m.RegisterFeedback(webrtc.RTCPFeedback{Type: "nack", Parameter: "pli"}, webrtc.RTPCodecTypeVideo)
 	// Sender side
 	congestionController, err := cc.NewInterceptor(func() (cc.BandwidthEstimator, error) {
-		return gcc.NewSendSideBWE(gcc.SendSideBWEMinBitrate(55000*30*8), gcc.SendSideBWEInitialBitrate(75_000_000), gcc.SendSideBWEMaxBitrate(262_744_320))
+		return gcc.NewSendSideBWE(gcc.SendSideBWEMinBitrate(250000*30*8), gcc.SendSideBWEInitialBitrate(250000*30*8), gcc.SendSideBWEMaxBitrate(500_000_000))
 	})
 	if err != nil {
 		panic(err)
@@ -156,12 +156,12 @@ func (pc *PeerConnection) NewWebrtcAPI() *webrtc.API {
 		minBitrateField := lossControllerField.FieldByName("minBitrate")
 		ptrToMin := unsafe.Pointer(minBitrateField.UnsafeAddr())
 		actualMinPtr := (*int)(ptrToMin)
-		*actualMinPtr = 55000 * 30 * 8
+		*actualMinPtr = 250000 * 30 * 8
 
 		maxBitrateField := lossControllerField.FieldByName("maxBitrate")
 		ptrToMax := unsafe.Pointer(maxBitrateField.UnsafeAddr())
 		actualMaxPtr := (*int)(ptrToMax)
-		*actualMaxPtr = 262_744_320
+		*actualMaxPtr = 500_000_000
 		pc.SetEstimator(estimator)
 	})
 	m.RegisterFeedback(webrtc.RTCPFeedback{Type: webrtc.TypeRTCPFBTransportCC}, webrtc.RTPCodecTypeVideo)
@@ -437,6 +437,7 @@ func (pc *PeerConnection) SendFrame(frame *Frame) {
 		pc.frameResultWriter.CreateRecord(uint32(frame.FrameNr), time.Now().UnixNano()/int64(time.Millisecond), true)
 		pc.frameResultWriter.SetEstimatedBitrate(uint32(frame.FrameNr), uint32(pc.estimator.GetTargetBitrate()))
 		pc.frameResultWriter.SetSizeInBytes(uint32(frame.FrameNr), frame.FrameLen, true)
+		pc.frameResultWriter.SetQuality(uint32(frame.FrameNr), uint32(pc.transcoder.GetTargetQuality()))
 
 		pc.track.WriteFrame(frame)
 		if frame.FrameNr%100 == 0 {

@@ -54,6 +54,7 @@ type Transcoder interface {
 	IsReady() bool
 	GetEstimatedBitrate() uint32
 	GetFrameCounter() uint32
+	GetTargetQuality() uint32
 	NextFrame() (uint32, []byte)
 }
 
@@ -171,7 +172,9 @@ func (t *TranscoderFiles) UpdateBitrate(bitrate uint32) {
 	}
 
 	t.targetQuality = int64(targetQuality)
-	// fmt.Printf("Current target quality: %d\n", t.targetQuality)
+
+	//bw := float32(t.estimatedBitrate) / 1000000.0
+	// fmt.Printf("Current target quality: %d on BW %f Mbps\n", t.targetQuality, bw)
 }
 
 func (t *TranscoderFiles) NextFrame() (uint32, []byte) {
@@ -209,4 +212,8 @@ func (t *TranscoderFiles) GetEstimatedBitrate() uint32 {
 
 func (t *TranscoderFiles) GetFrameCounter() uint32 {
 	return t.frameCounter
+}
+
+func (t *TranscoderFiles) GetTargetQuality() uint32 {
+	return uint32(t.targetQuality)
 }
