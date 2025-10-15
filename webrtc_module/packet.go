@@ -3,16 +3,18 @@ package main
 type FramePacket struct {
 	FrameNr   uint32
 	FrameIdx  uint32
+	Timestamp int64
 	FrameLen  uint32
 	SeqOffset uint32
 	SeqLen    uint32
 	Data      [1180]byte
 }
 
-func NewFramePacket(frameNr, frameIdx, frameLen, seqLen, seqOffset uint32, dataSubArray []byte) *FramePacket {
+func NewFramePacket(frameNr, frameIdx uint32, timestamp int64, frameLen, seqLen, seqOffset uint32, dataSubArray []byte) *FramePacket {
 	packet := &FramePacket{
 		FrameNr:   frameNr,
 		FrameIdx:  frameIdx,
+		Timestamp: timestamp,
 		FrameLen:  frameLen,
 		SeqOffset: seqOffset,
 		SeqLen:    seqLen,

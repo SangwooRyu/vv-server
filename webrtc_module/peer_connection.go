@@ -186,7 +186,14 @@ func (pc *PeerConnection) NewWebrtcAPI() *webrtc.API {
 
 func (pc *PeerConnection) Init() {
 	api := pc.NewWebrtcAPI()
-	webrtcConnection, _ := api.NewPeerConnection(webrtc.Configuration{})
+	webrtcConnection, _ := api.NewPeerConnection(webrtc.Configuration{
+		ICEServers: []webrtc.ICEServer{
+			{
+				URLs: []string{"stun:stun.l.google.com:19302"},
+			},
+		},
+		RTCPMuxPolicy: webrtc.RTCPMuxPolicyRequire,
+	})
 	pc.webrtcConnection = webrtcConnection
 	// ------------------ Callbacks ------------------
 	webrtcConnection.OnICECandidate(pc.OnIceCandidateCb)
@@ -194,7 +201,7 @@ func (pc *PeerConnection) Init() {
 	webrtcConnection.OnTrack(pc.OnTrackCb)
 	// -----------------------------------------------
 	codecCap := getCodecCapability()
-	codecCap.RTCPFeedback = nil
+	// codecCap.RTCPFeedback = nil
 	videoTrack, err := NewTrackLocalCloudRTP(codecCap, "video", "pion")
 	if err != nil {
 		panic(err)
@@ -403,7 +410,8 @@ func (pc *PeerConnection) GetRemoteDescription() *webrtc.SessionDescription {
 
 func (pc *PeerConnection) SendFrame(frame *Frame) {
 	if frame != nil {
-		pc.frameResultWriter.CreateRecord(uint32(frame.FrameNr), time.Now().UnixNano()/int64(time.Millisecond), true)
+		entryTimestamp := time.Now().UnixNano() / int64(time.Millisecond)
+		pc.frameResultWriter.CreateRecord(uint32(frame.FrameNr), entryTimestamp, true)
 		pc.frameResultWriter.SetActualFrameIdx(uint32(frame.FrameNr), uint32(frame.FrameIdx), true)
 		pc.frameResultWriter.SetEstimatedBitrate(uint32(frame.FrameNr), uint32(pc.estimator.GetTargetBitrate()))
 		pc.frameResultWriter.SetSizeInBytes(uint32(frame.FrameNr), frame.FrameLen, true)

@@ -12,6 +12,7 @@ import (
 	"github.com/pion/interceptor/pkg/gcc"
 	"github.com/pion/interceptor/pkg/nack"
 	"github.com/pion/interceptor/pkg/twcc"
+	"github.com/pion/sdp/v3"
 	"github.com/pion/webrtc/v3"
 )
 
@@ -64,6 +65,10 @@ func main() {
 	responder, _ := nack.NewResponderInterceptor()
 	i.Add(responder)
 
+	m.RegisterFeedback(webrtc.RTCPFeedback{Type: webrtc.TypeRTCPFBTransportCC}, webrtc.RTPCodecTypeVideo)
+	if err := m.RegisterHeaderExtension(webrtc.RTPHeaderExtensionCapability{URI: sdp.TransportCCURI}, webrtc.RTPCodecTypeVideo); err != nil {
+		panic(err)
+	}
 	generator, err := twcc.NewSenderInterceptor(twcc.SendInterval(10 * time.Millisecond))
 	if err != nil {
 		panic(err)
@@ -94,8 +99,8 @@ func main() {
 		for _, pc := range peerConnections {
 			// Get frame from proxy = channel (maybe ring channel)
 			if pc.isReady {
-				frameNr, frameIdx, frame := pc.transcoder.NextFrame()
-				go pc.SendFrame(pc.transcoder.EncodeFrame(frame, frameNr, frameIdx))
+				frameNr, frameIdx, ts, frame := pc.transcoder.NextFrame()
+				go pc.SendFrame(pc.transcoder.EncodeFrame(frame, frameNr, frameIdx, ts))
 			}
 		}
 		pcMapMutex.Unlock()
