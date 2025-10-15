@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
-	"os"
 	"reflect"
 	"strconv"
 	"strings"
@@ -79,8 +78,6 @@ type PeerConnection struct {
 
 	conCb OnConnectedCb
 	dscCb OnDisconnectedCb
-
-	bw_ticker *time.Ticker
 }
 
 // TODO add offer parameter?
@@ -212,44 +209,20 @@ func (pc *PeerConnection) Init() {
 		rtcpBuf := make([]byte, 1500)
 		for {
 			if _, _, err := rtpSender.Read(rtcpBuf); err != nil {
-				panic(err)
+				//panic(err)
+				return
 			}
 		}
 	}()
 	offer, err := pc.webrtcConnection.CreateOffer(nil)
 	if err != nil {
-
 	}
 
 	if err = pc.webrtcConnection.SetLocalDescription(offer); err != nil {
-
 	}
 
-	payload, err := json.Marshal(offer)
-
-	pc.SendWebsocketMessage(WebsocketPacket{0, 2, string(payload)})
-	// ------------------ Set Description ------------------
-	/*offer, err := webrtcConnection.CreateOffer(nil)
-	webrtcConnection.SetLocalDescription(offer)
-	payload, err := json.Marshal(offer)
-	if err != nil {
-		panic(err)
-	}
-	pc.SendWebsocketMessage(WebsocketPacket{uint64(pc.clientID), 2, string(payload)})*/
-	/*webrtcConnection.SetRemoteDescription(offer)
-	answer, err := webrtcConnection.CreateAnswer(nil)
-	if err != nil {
-		panic(err)
-	}
-	if err = webrtcConnection.SetLocalDescription(answer); err != nil {
-		panic(err)
-	}
-	payload, err := json.Marshal(answer)
-	if err != nil {
-		panic(err)
-	}
-	pc.SendWebsocketMessage(WebsocketPacket{uint64(pc.clientID), 3, string(payload)})*/
-	// -----------------------------------------------------
+	payload, _ := json.Marshal(offer)
+	pc.SendWebsocketMessage(WebsocketPacket{uint64(pc.clientID), 2, string(payload)})
 }
 
 func (pc *PeerConnection) SetRemoteDescription(answer webrtc.SessionDescription) error {
@@ -257,7 +230,7 @@ func (pc *PeerConnection) SetRemoteDescription(answer webrtc.SessionDescription)
 	pc.candidatesMux.Lock()
 	for _, c := range pc.pendingCandidates {
 		payload := []byte(c.ToJSON().Candidate)
-		pc.SendWebsocketMessage(WebsocketPacket{1, 4, string(payload)})
+		pc.SendWebsocketMessage(WebsocketPacket{uint64(pc.clientID), 4, string(payload)})
 	}
 	pc.candidatesMux.Unlock()
 	return nil
@@ -325,16 +298,16 @@ func (pc *PeerConnection) OnIceCandidateCb(c *webrtc.ICECandidate) {
 // TODO Change implentation => add connection to completed clients
 func (pc *PeerConnection) OnConnectionStateChangeCb(s webrtc.PeerConnectionState) {
 	fmt.Printf("Peer connection state has changed: %s\n", s.String())
-	if s == webrtc.PeerConnectionStateFailed {
+	switch s {
+	case webrtc.PeerConnectionStateFailed:
 		fmt.Println("Peer connection has gone to failed exiting")
-		os.Exit(0)
-	} else if s == webrtc.PeerConnectionStateConnected {
+		if err := pc.webrtcConnection.Close(); err != nil {
+			fmt.Printf("Failed to close PeerConnection: %v\n", err)
+		}
+	case webrtc.PeerConnectionStateConnected:
 		if pc.conCb != nil {
 			pc.conCb(pc.clientID)
 		}
-
-		pc.bw_ticker = time.NewTicker(1 * time.Second)
-		//defer pc.bw_ticker.Stop()
 
 		go func() {
 			bw_ticker := time.NewTicker(1 * time.Second)
@@ -346,16 +319,11 @@ func (pc *PeerConnection) OnConnectionStateChangeCb(s webrtc.PeerConnectionState
 				}
 			}
 		}()
-
-		// Previously inside if pc.isIndi
-		// go func() {
-		// 	for {
-		// 		frameNr, frame := pc.transcoder.NextFrame()
-		// 		pc.SendFrame(pc.transcoder.EncodeFrame(frame, frameNr, pc.GetBitrate()))
-		// 	}
-		// }()
-
-	} else if s == webrtc.PeerConnectionStateClosed {
+	case webrtc.PeerConnectionStateDisconnected:
+		if pc.dscCb != nil {
+			pc.dscCb(pc.clientID)
+		}
+	case webrtc.PeerConnectionStateClosed:
 		if pc.dscCb != nil {
 			pc.dscCb(pc.clientID)
 		}
@@ -416,6 +384,7 @@ func (pc *PeerConnection) SetContentInfo(message string) {
 		panic(err)
 	}
 
+	// fmt.Printf("Start content from %d\n", uint32(contentInfo.StartIdx))
 	pc.transcoder.SetContentInfo(contentInfo.ContentName, uint32(contentInfo.StartIdx))
 	pc.isReady = true
 }
@@ -435,15 +404,15 @@ func (pc *PeerConnection) GetRemoteDescription() *webrtc.SessionDescription {
 func (pc *PeerConnection) SendFrame(frame *Frame) {
 	if frame != nil {
 		pc.frameResultWriter.CreateRecord(uint32(frame.FrameNr), time.Now().UnixNano()/int64(time.Millisecond), true)
+		pc.frameResultWriter.SetActualFrameIdx(uint32(frame.FrameNr), uint32(frame.FrameIdx), true)
 		pc.frameResultWriter.SetEstimatedBitrate(uint32(frame.FrameNr), uint32(pc.estimator.GetTargetBitrate()))
 		pc.frameResultWriter.SetSizeInBytes(uint32(frame.FrameNr), frame.FrameLen, true)
 		pc.frameResultWriter.SetQuality(uint32(frame.FrameNr), uint32(pc.transcoder.GetTargetQuality()))
 
 		pc.track.WriteFrame(frame)
-		if frame.FrameNr%100 == 0 {
-			println("MULTIFRAME", frame.FrameNr, pc.clientID, len(frame.Data))
-		}
-
+		// if frame.FrameNr%100 == 0 {
+		// 	println("MULTIFRAME", frame.FrameNr, pc.clientID, len(frame.Data))
+		// }
 		pc.frameResultWriter.SetProcessingCompleteTimestamp(uint32(frame.FrameNr), time.Now().UnixNano()/int64(time.Millisecond), true)
 		pc.frameResultWriter.SaveRecord(uint32(frame.FrameNr), true)
 	}

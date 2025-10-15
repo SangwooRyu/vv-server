@@ -94,8 +94,8 @@ func main() {
 		for _, pc := range peerConnections {
 			// Get frame from proxy = channel (maybe ring channel)
 			if pc.isReady {
-				frameNr, frame := pc.transcoder.NextFrame()
-				go pc.SendFrame(pc.transcoder.EncodeFrame(frame, frameNr))
+				frameNr, frameIdx, frame := pc.transcoder.NextFrame()
+				go pc.SendFrame(pc.transcoder.EncodeFrame(frame, frameNr, frameIdx))
 			}
 		}
 		pcMapMutex.Unlock()
@@ -148,6 +148,7 @@ func wsNewUserCb(wsConn *websocket.Conn) {
 
 func wsHandlerMessageCbFunc(wsPacket WebsocketPacket, pc *PeerConnection) {
 	//println(wsPacket.MessageType, wsPacket.Message)
+	fmt.Printf("Message from client %d\n", wsPacket.ClientID)
 	switch wsPacket.MessageType {
 	case 3: // answer
 		answer := webrtc.SessionDescription{}

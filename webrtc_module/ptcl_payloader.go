@@ -7,21 +7,26 @@ import (
 
 // AV1Payloader payloads AV1 packets
 type PointCloudPayloader struct {
-	frameCounter uint32
 }
 
 // Payload fragments a AV1 packet across one or more byte arrays
 // See AV1Packet for description of AV1 Payload Header
 func (p *PointCloudPayloader) Payload(mtu uint16, payload []byte) (payloads [][]byte) {
+	prefixBytes := payload[0:8]
+	extractedPayload := payload[8:]
+
+	frame_nr := binary.LittleEndian.Uint32(prefixBytes[0:4])
+	frame_idx := binary.LittleEndian.Uint32(prefixBytes[4:8])
+
 	payloadDataOffset := uint32(0)
-	payloadLen := uint32(len(payload))
+	payloadLen := uint32(len(extractedPayload))
 	payloadRemaining := payloadLen
 	for payloadRemaining > 0 {
 		currentFragmentSize := uint32(1180)
 		if payloadRemaining < currentFragmentSize {
 			currentFragmentSize = payloadRemaining
 		}
-		p := NewFramePacket(p.frameCounter, payloadLen, currentFragmentSize, payloadDataOffset, payload)
+		p := NewFramePacket(frame_nr, frame_idx, payloadLen, currentFragmentSize, payloadDataOffset, extractedPayload)
 		buf := new(bytes.Buffer)
 
 		if err := binary.Write(buf, binary.LittleEndian, p); err != nil {
@@ -31,10 +36,9 @@ func (p *PointCloudPayloader) Payload(mtu uint16, payload []byte) (payloads [][]
 		payloadDataOffset += currentFragmentSize
 		payloadRemaining -= currentFragmentSize
 	}
-	p.frameCounter++
 	return payloads
 }
 
 func NewPointCloudPayloader() *PointCloudPayloader {
-	return &PointCloudPayloader{0}
+	return &PointCloudPayloader{}
 }
