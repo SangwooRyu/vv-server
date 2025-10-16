@@ -36,7 +36,7 @@ func NewFrameResultWriter(path string, saveInterval uint32) *FrameResultWriter {
 		saveInterval: saveInterval,
 		sendFrames:   make(map[uint32]*FrameResult),
 	}
-	sendFile, err := os.OpenFile("result/"+path+"send.csv", os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0644)
+	sendFile, err := os.OpenFile("result/server_record_webrtc"+path+".csv", os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0644)
 	if err != nil {
 		panic("Error creating resultwriter file")
 	}

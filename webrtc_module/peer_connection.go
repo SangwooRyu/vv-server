@@ -410,7 +410,7 @@ func (pc *PeerConnection) GetRemoteDescription() *webrtc.SessionDescription {
 
 func (pc *PeerConnection) SendFrame(frame *Frame) {
 	if frame != nil {
-		entryTimestamp := time.Now().UnixNano() / int64(time.Millisecond)
+		entryTimestamp := frame.Timestamp
 		pc.frameResultWriter.CreateRecord(uint32(frame.FrameNr), entryTimestamp, true)
 		pc.frameResultWriter.SetActualFrameIdx(uint32(frame.FrameNr), uint32(frame.FrameIdx), true)
 		pc.frameResultWriter.SetEstimatedBitrate(uint32(frame.FrameNr), uint32(pc.estimator.GetTargetBitrate()))
@@ -421,7 +421,7 @@ func (pc *PeerConnection) SendFrame(frame *Frame) {
 		// if frame.FrameNr%100 == 0 {
 		// 	println("MULTIFRAME", frame.FrameNr, pc.clientID, len(frame.Data))
 		// }
-		pc.frameResultWriter.SetProcessingCompleteTimestamp(uint32(frame.FrameNr), time.Now().UnixNano()/int64(time.Millisecond), true)
+		pc.frameResultWriter.SetProcessingCompleteTimestamp(uint32(frame.FrameNr), time.Now().UnixMilli(), true)
 		pc.frameResultWriter.SaveRecord(uint32(frame.FrameNr), true)
 	}
 	//pc.currentFrameNr++
