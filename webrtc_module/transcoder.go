@@ -17,6 +17,7 @@ type Frame struct {
 	FrameLen  uint32
 	FrameNr   uint32
 	FrameIdx  uint32
+	Quality   uint32
 	Timestamp int64
 	Data      []byte
 }
@@ -52,12 +53,12 @@ type FrameTemplate struct {
 type Transcoder interface {
 	SetContentInfo(contentName string, startIdx uint32)
 	UpdateBitrate(bitrate uint32)
-	EncodeFrame(data []byte, framecounter uint32, frameidx uint32, ts int64) *Frame
+	EncodeFrame(data []byte, framecounter uint32, frameidx uint32, quality uint32, ts int64) *Frame
 	IsReady() bool
 	GetEstimatedBitrate() uint32
 	GetFrameCounter() uint32
 	GetTargetQuality() uint32
-	NextFrame() (uint32, uint32, int64, []byte)
+	NextFrame() (uint32, uint32, uint32, int64, []byte)
 }
 
 // Code for load from compressed ones
@@ -122,7 +123,7 @@ func readMPD(contentRoot string, contentName string) *MPD {
 type TranscoderFiles struct {
 	contentRoot   string
 	contentName   string
-	targetQuality int64
+	targetQuality uint32
 
 	frameCounter uint32
 	isReady      bool
@@ -174,13 +175,13 @@ func (t *TranscoderFiles) UpdateBitrate(bitrate uint32) {
 		targetQuality = num_repres - 1
 	}
 
-	t.targetQuality = int64(targetQuality)
+	t.targetQuality = uint32(targetQuality)
 
 	//bw := float32(t.estimatedBitrate) / 1000000.0
 	// fmt.Printf("Current target quality: %d on BW %f Mbps\n", t.targetQuality, bw)
 }
 
-func (t *TranscoderFiles) NextFrame() (uint32, uint32, int64, []byte) {
+func (t *TranscoderFiles) NextFrame() (uint32, uint32, uint32, int64, []byte) {
 	sleepTime := int64(1000/t.frameRate) - (time.Now().UnixMilli() - t.prevFrameTime)
 	if sleepTime > 0 {
 		time.Sleep(time.Duration(sleepTime) * time.Millisecond)
@@ -198,20 +199,21 @@ func (t *TranscoderFiles) NextFrame() (uint32, uint32, int64, []byte) {
 	content := readSingleFile(t.contentRoot + targetPath)
 
 	t.fileCounter = (t.fileCounter + 1) % t.mediaDuration
-	//frame_nr, frame_idx, content
-	return t.frameCounter, currentCounter, now, content
+	//frame_nr, frame_idx, quality, ts, content
+	return t.frameCounter, currentCounter, t.targetQuality, now, content
 }
 
-func (t *TranscoderFiles) EncodeFrame(data []byte, framecounter uint32, frameidx uint32, ts int64) *Frame {
-	prefixBytes := make([]byte, 16)
+func (t *TranscoderFiles) EncodeFrame(data []byte, framecounter uint32, frameidx uint32, quality uint32, ts int64) *Frame {
+	prefixBytes := make([]byte, 20)
 	binary.LittleEndian.PutUint32(prefixBytes[0:4], framecounter)
 	binary.LittleEndian.PutUint32(prefixBytes[4:8], frameidx)
-	binary.LittleEndian.PutUint64(prefixBytes[8:16], uint64(ts))
+	binary.LittleEndian.PutUint32(prefixBytes[8:12], quality)
+	binary.LittleEndian.PutUint64(prefixBytes[12:20], uint64(ts))
 
 	data_with_frame_info := append(prefixBytes, data...)
 
 	// I did not changed length of data to len(data_with_frame_info) as it will be parsed in packetizer
-	rFrame := Frame{1, uint32(len(data)), framecounter, frameidx, ts, data_with_frame_info}
+	rFrame := Frame{1, uint32(len(data)), framecounter, frameidx, quality, ts, data_with_frame_info}
 	return &rFrame
 }
 

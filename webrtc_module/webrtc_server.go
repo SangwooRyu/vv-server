@@ -48,8 +48,8 @@ func main() {
 		pcMapMutex.Lock()
 		for _, pc := range peerConnections {
 			if pc.isReady {
-				frameNr, frameIdx, ts, frame := pc.transcoder.NextFrame()
-				go pc.SendFrame(pc.transcoder.EncodeFrame(frame, frameNr, frameIdx, ts))
+				frameNr, frameIdx, quality, ts, frame := pc.transcoder.NextFrame()
+				go pc.SendFrame(pc.transcoder.EncodeFrame(frame, frameNr, frameIdx, quality, ts))
 			}
 		}
 		pcMapMutex.Unlock()
@@ -58,7 +58,7 @@ func main() {
 
 func getCodecCapability() webrtc.RTPCodecCapability {
 	videoRTCPFeedback := []webrtc.RTCPFeedback{
-		{Type: "transport-cc", Parameter: ""},
+		//{Type: "transport-cc", Parameter: ""},
 		{Type: "goog-remb", Parameter: ""},
 		{Type: "ccm", Parameter: "fir"},
 		{Type: "nack", Parameter: ""},
