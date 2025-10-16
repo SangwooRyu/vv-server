@@ -111,23 +111,8 @@ func (pc *PeerConnection) NewWebrtcAPI() *webrtc.API {
 		panic(err)
 	}
 
-	videoRTCPFeedback := []webrtc.RTCPFeedback{
-		{Type: "goog-remb", Parameter: ""},
-		{Type: "ccm", Parameter: "fir"},
-		{Type: "nack", Parameter: ""},
-		{Type: "nack", Parameter: "pli"},
-	}
-
-	codecCapability := webrtc.RTPCodecCapability{
-		MimeType:     "video/pcm",
-		ClockRate:    90000,
-		Channels:     0,
-		SDPFmtpLine:  "",
-		RTCPFeedback: videoRTCPFeedback,
-	}
-
 	if err := m.RegisterCodec(webrtc.RTPCodecParameters{
-		RTPCodecCapability: codecCapability,
+		RTPCodecCapability: getCodecCapability(),
 		PayloadType:        5,
 	}, webrtc.RTPCodecTypeVideo); err != nil {
 		panic(err)
@@ -212,15 +197,17 @@ func (pc *PeerConnection) Init() {
 	if err != nil {
 		panic(err)
 	}
+
 	go func() {
-		rtcpBuf := make([]byte, 1500)
+		rtpBuf := make([]byte, 1500)
 		for {
-			if _, _, err := rtpSender.Read(rtcpBuf); err != nil {
+			if _, _, err := rtpSender.Read(rtpBuf); err != nil {
 				//panic(err)
 				return
 			}
 		}
 	}()
+
 	offer, err := pc.webrtcConnection.CreateOffer(nil)
 	if err != nil {
 	}
