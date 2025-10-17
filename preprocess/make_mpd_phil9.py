@@ -1,5 +1,6 @@
 
 import os
+import struct
 import xml.etree.ElementTree as ET
 from xml.etree.ElementTree import Element, SubElement, ElementTree
 
@@ -19,11 +20,11 @@ num_repre = 4
 media_fps = 30
 
 # Make tree
-uncom_3_path = os.path.join(data_root, 'uncompressed/3')
+uncom_3_path = os.path.join(data_root, 'frames/uncompressed/3')
 uncom_filename_list = next(os.walk(uncom_3_path))[2]
 uncom_filename_list.sort()
 
-com_3_path = os.path.join(data_root, 'compressed/3')
+com_3_path = os.path.join(data_root, 'frames/compressed/3')
 com_filename_list = next(os.walk(com_3_path))[2]
 com_filename_list.sort()
 
@@ -41,7 +42,7 @@ ad_set = SubElement(period, 'AdaptationSet')
 
 for r in range(num_repre):
     # calculate bitrate of the representation
-    repres_dir = os.path.join(data_root, f'compressed/{r}')
+    repres_dir = os.path.join(data_root, f'frames/compressed/{r}')
     bitrate = get_avg_bitrate(repres_dir, media_fps)
 
     rep = SubElement(ad_set, 'Representation')
@@ -51,8 +52,27 @@ for r in range(num_repre):
     rep.set('mimeType', '3d/ptcl')
 
     frame_template = SubElement(rep, 'FrameTemplate')
-    frame_template.set('media', f'/{data_name}/compressed/{r}/$frame%04d$.drc')
+    frame_template.set('media', f'/{data_name}/frames/compressed/{r}/$frame%04d$.drc')
     frame_template.set('startNumber', str(0))
+
+    segment_path = os.path.join(data_root, f'segments/compressed/{r}')
+    segment_file_list = next(os.walk(segment_path))[2]
+    segment_file_list.sort()
+
+    segmentList = SubElement(rep, 'SegmentList')
+    segmentList.set('startNumber', str(0))
+
+    for i in range(len(segment_file_list)):
+        segment_file = os.path.join(segment_path, segment_file_list[i])
+        with open(segment_file, 'rb') as f:
+            read_header = f.read(8)
+            unpacked_header = struct.unpack('<2i', read_header)
+            start_nr = unpacked_header[0]
+            num_frames = unpacked_header[1]
+        segment = SubElement(segmentList, 'SegmentUrl')
+        segment.set('media', f'/{data_name}/segments/compressed/{r}/{segment_file_list[i]}')
+        segment.set('startNumber', str(start_nr))
+        segment.set('duration', str(num_frames))
 
 # Save
 tree = ElementTree(root)
