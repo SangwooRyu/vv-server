@@ -11,7 +11,7 @@ from typing import List
 # ...
 # offset of (num_frame - 1)
 
-SEGMENT_SIZE = 60 # 2 second
+SEGMENT_SIZE = 30 # 2 second
 INT_SIZE = 4
 
 data_name = 'phil9'
