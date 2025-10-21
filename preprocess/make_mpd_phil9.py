@@ -20,14 +20,7 @@ num_repre = 4
 media_fps = 30
 
 # Make tree
-uncom_3_path = os.path.join(data_root, 'frames/uncompressed/3')
-uncom_filename_list = next(os.walk(uncom_3_path))[2]
-uncom_filename_list.sort()
-
-com_3_path = os.path.join(data_root, 'frames/compressed/3')
-com_filename_list = next(os.walk(com_3_path))[2]
-com_filename_list.sort()
-
+uncom_3_path = os.path.join(data_root, 'frames/compressed_ext/3')
 num_frame = len(next(os.walk(uncom_3_path))[2])
 
 root = Element('MPD')
@@ -38,41 +31,48 @@ root.set('mediaDuration', str(num_frame))
 root.set('mediaFPS', str(media_fps))
 
 period = SubElement(root, 'Period')
+
 ad_set = SubElement(period, 'AdaptationSet')
+ad_set.set('id', str(0))
+ad_set.set('codecs', 'draco')
+ad_set.set('mimeType', '3d/ptcl')
 
 for r in range(num_repre):
     # calculate bitrate of the representation
-    repres_dir = os.path.join(data_root, f'frames/compressed/{r}')
+    repres_dir = os.path.join(data_root, f'frames/compressed_ext/{r}')
     bitrate = get_avg_bitrate(repres_dir, media_fps)
 
     rep = SubElement(ad_set, 'Representation')
     rep.set('id', str(r))
-    rep.set('codecs', 'draco')
     rep.set('bandwidth', str(bitrate)) #bps
-    rep.set('mimeType', '3d/ptcl')
 
     frame_template = SubElement(rep, 'FrameTemplate')
-    frame_template.set('media', f'/{data_name}/frames/compressed/{r}/$frame%04d$.drc')
+    frame_template.set('media', f'/{data_name}/frames/compressed_ext/{r}/$frame%04d$.drc')
     frame_template.set('startNumber', str(0))
 
-    segment_path = os.path.join(data_root, f'segments/compressed/{r}')
-    segment_file_list = next(os.walk(segment_path))[2]
-    segment_file_list.sort()
+    segment_cand = [30, 120, 300]
+    for idx, s_size in enumerate(segment_cand):
+        segment_path = os.path.join(data_root, f'segments/segments-{s_size}f/{r}')
+        segment_file_list = next(os.walk(segment_path))[2]
+        segment_file_list.sort()
+        num_segments = len(segment_file_list)
 
-    segmentList = SubElement(rep, 'SegmentList')
-    segmentList.set('startNumber', str(0))
+        segmentList = SubElement(rep, 'SegmentList')
+        segmentList.set('startNumber', str(0))
+        segmentList.set('segmentNum', str(num_segments))
+        segmentList.set('segmentSize', str(s_size))
 
-    for i in range(len(segment_file_list)):
-        segment_file = os.path.join(segment_path, segment_file_list[i])
-        with open(segment_file, 'rb') as f:
-            read_header = f.read(8)
-            unpacked_header = struct.unpack('<2i', read_header)
-            start_nr = unpacked_header[0]
-            num_frames = unpacked_header[1]
-        segment = SubElement(segmentList, 'SegmentUrl')
-        segment.set('media', f'/{data_name}/segments/compressed/{r}/{segment_file_list[i]}')
-        segment.set('startNumber', str(start_nr))
-        segment.set('duration', str(num_frames))
+        for i in range(len(segment_file_list)):
+            segment_file = os.path.join(segment_path, segment_file_list[i])
+            with open(segment_file, 'rb') as f:
+                read_header = f.read(8)
+                unpacked_header = struct.unpack('<2i', read_header)
+                start_nr = unpacked_header[0]
+                num_frames = unpacked_header[1]
+            segment = SubElement(segmentList, 'SegmentUrl')
+            segment.set('media', f'/{data_name}/segments/segments-{s_size}f/{r}/{segment_file_list[i]}')
+            segment.set('startNumber', str(start_nr))
+            segment.set('duration', str(num_frames))
 
 # Save
 tree = ElementTree(root)

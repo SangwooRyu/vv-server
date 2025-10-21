@@ -11,7 +11,7 @@ q_level = [0, 1, 2, 3]
 
 print('All frames should start with DRACO')
 for l in q_level:
-    segment_path = os.path.join(data_root, f'segments/compressed/{l}')
+    segment_path = os.path.join(data_root, f'segments/segments-30f/{l}')
     segment_file_list = next(os.walk(segment_path))[2]
     segment_file_list.sort()
 
